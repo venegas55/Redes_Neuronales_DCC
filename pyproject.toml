@@ -1,0 +1,19 @@
+[project]
+name = "red-neur"
+version = "0.1.0"
+description = "PhD Neural Networks coursework: Hebb/Delta rules, MLP data mining labs, and CNN face recognition."
+readme = "README.md"
+requires-python = "==3.12.*"
+dependencies = [
+    "opencv-contrib-python==5.1.0.95",
+    "numpy",
+    "scikit-learn",
+    "tensorflow",
+    "keras-facenet",
+    "pillow",
+    "matplotlib",
+    "seaborn",
+    "pandas",
+    "ipywidgets==8.1.9",
+    "ipykernel",
+]

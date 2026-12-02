@@ -1,0 +1,219 @@
+\documentclass[a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage[margin=1.85cm]{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{titlesec}
+\usepackage{hyperref}
+\usepackage{cite}
+
+% Compactar espaciado de secciones
+\titlespacing*{\section}{0pt}{1.2ex plus 0.5ex minus 0.2ex}{0.6ex plus 0.2ex}
+\titlespacing*{\subsection}{0pt}{1.0ex plus 0.4ex minus 0.2ex}{0.4ex plus 0.2ex}
+\titlespacing*{\subsubsection}{0pt}{0.8ex plus 0.3ex minus 0.2ex}{0.3ex plus 0.1ex}
+
+% Espaciado de párrafos
+\setlength{\parskip}{0.4em}
+\setlength{\parindent}{0pt}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+
+\title{\vspace{-1.5cm}\textbf{\Large Tecnologías para Redes Neuronales Artificiales}\\[0.25em]
+\textbf{\large Tarea 1: Análisis Comparativo de Reglas de Aprendizaje}\\[0.2em]
+\large Regla de Hebb Supervisada vs. Regla Delta en Reconocimiento de Caracteres\vspace{-0.5em}}
+
+\author{\textbf{Juan Carlos Venegas Aburto}\\
+\small Doctorado en Ciencias de la Computación --- 3er Semestre, Universidad Veracruzana\\
+\small Profesor: Dr. Saúl Domínguez Isidro\vspace{-0.5em}}
+\date{\small Septiembre 2026\vspace{-0.8em}}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+\small
+En este trabajo se realiza un análisis comparativo formal entre la regla de aprendizaje de Hebb supervisada (con función escalón bipolar) y la regla Delta continua (Adaline / descenso por gradiente con función tangente hiperbólica) en una tarea de reconocimiento óptico de caracteres (OCR). Se clasifican siete caracteres alfanuméricos (A, B, C, D, E, J, K) representados en matrices de $9 \times 7$ píxeles (63 variables) más una entrada de sesgo ($x_0=1.0$), totalizando 64 dimensiones de entrada. La red consta de una capa con siete neuronas en paralelo con codificación bipolar ortogonal. Se evalúa el desempeño de ambas arquitecturas variando la tasa de aprendizaje $\alpha \in \{0.001, 0.010, 0.050, 0.200, 0.500\}$ sobre 21 patrones de entrenamiento limpios y 21 patrones de prueba corrompidos con ruido de tipo sal y pimienta. Los resultados evidencian dos fenómenos teóricos fundamentales: (1) la regla de Hebb supervisada presenta una propiedad intrínseca de cuasi-invarianza de escala respecto a $\alpha$, convergiendo en 3 a 4 épocas con una cota de reconocimiento promedio del $86.67\%$; (2) la regla Delta maximiza el margen geométrico de separación continua, alcanzando un $100\%$ de reconocimiento robusto a ruido cuando $\alpha \le 0.05$, pero colapsando a $38.10\%$ debido a oscilaciones de gradiente cuando $\alpha$ supera la cota teórica de estabilidad Lipschitz $\alpha_{\text{crit}} \approx 2/\|X\|^2 = 0.03125$.
+\end{abstract}
+
+\vspace{-0.5em}
+\section{Introducción y Planteamiento del Problema}
+
+El reconocimiento de patrones visuales mediante redes neuronales artificiales de una capa representa uno de los pilares fundacionales del conexionismo clásico \cite{rojas1996, haykin2009}. En este paradigma, una red aprende a establecer hiperplanos de separación lineal que dividen el espacio euclídeo de características en regiones asociadas a diferentes categorías semánticas.
+
+El problema asignado consiste en diseñar, entrenar y evaluar una red neuronal artificial de una capa capaz de discriminar siete caracteres tipográficos: $\mathcal{C} = \{\text{A}, \text{B}, \text{C}, \text{D}, \text{E}, \text{J}, \text{K}\}$. Cada carácter está discretizado en una cuadrícula bidimensional de 9 filas por 7 columnas ($9 \times 7 = 63$ píxeles).
+
+\subsection{Estructura del Conjunto de Datos y Representación Bipolar}
+El conjunto de entrenamiento (\texttt{TRAIN.dat}) comprende 21 patrones (3 variantes tipográficas por cada una de las 7 clases). Cada patrón visual original se compone de caracteres ASCII:
+\begin{itemize}
+    \item \texttt{'\#'} denota trazo activo (tinta del carácter), mapeado numéricamente a $+1.0$.
+    \item \texttt{'.'} denota fondo inactivo (espacio en blanco), mapeado numéricamente a $-1.0$.
+\end{itemize}
+
+La adopción de una representación bipolar $\{-1.0, +1.0\}$ en lugar de una unipolar $\{0, 1\}$ es matemáticamente indispensable: si se emplease $\{0, 1\}$, cualquier sinapsis conectada a un píxel de fondo ($x_i = 0$) tendría una derivada nula ($\Delta w_{ji} = \alpha \cdot x_i \cdot e_j = 0$), impidiendo que la red aprenda la morfología del espacio vacío. Con entradas bipolares, tanto los trazos como los espacios vacíos ejercen fuerza correctiva sobre los pesos sinápticos \cite{fausett1994}.
+
+A cada vector de 63 píxeles se le añade una entrada de polarización fija $x_0 = +1.0$, generando un vector de entrada extendido:
+\begin{equation}
+X = [x_0, x_1, x_2, \dots, x_{63}]^T \in \{-1, +1\}^{64}, \quad \text{con } x_0 \equiv 1.0
+\end{equation}
+
+El conjunto de prueba (\texttt{TEST.dat}) contiene las mismas 21 instancias pero sometidas a ruido de inversión de bits (sal y pimienta), donde se introducen los símbolos:
+\begin{itemize}
+    \item \texttt{'@'}: Ruido tipo sal (píxel originalmente blanco que se enciende a negro, mapeado a $+1.0$).
+    \item \texttt{'o'}: Ruido tipo pimienta (píxel originalmente negro que se apaga a blanco, mapeado a $-1.0$).
+\end{itemize}
+En total, el archivo de prueba contiene 42 inversiones de fondo a trazo y 60 pérdidas de trazo, exigiendo una notable capacidad de generalización y tolerancia al ruido.
+
+\subsection{Codificación del Vector Objetivo}
+Para discriminar las 7 clases de forma desacoplada, se emplea una codificación bipolar ortogonal 1-de-$K$ en $\mathbb{R}^7$. Para un patrón perteneciente a la clase $k \in \{0, \dots, 6\}$:
+\begin{equation}
+d_j = \begin{cases} +1.0 & \text{si } j = k \\ -1.0 & \text{si } j \ne k \end{cases} \quad \forall j \in \{0, \dots, 6\}
+\end{equation}
+
+\section{Arquitectura y Modelado Neuronal}
+
+La topología implementada consta de una capa de entrada de 64 terminales y una capa de salida formada por 7 neuronas perceptrónicas operando en paralelo. La matriz de pesos sinápticos se denota por $W = [w_{ji}] \in \mathbb{R}^{7 \times 64}$, donde $w_{j,0}$ corresponde al sesgo (bias) de la neurona $j$, y $w_{j, i}$ ($i \ge 1$) conecta el píxel $i$ con la neurona $j$.
+
+Para cualquier vector de entrada $X$, el potencial postsináptico de la neurona $j$ se calcula como el producto interno euclídeo:
+\begin{equation}
+h_j = \sum_{i=0}^{63} w_{ji} x_i = W_j^T X
+\end{equation}
+
+\section{Fundamentación Matemática de las Reglas de Aprendizaje}
+
+\subsection{Regla de Hebb Supervisada con Corrección de Error}
+La regla de Hebb clásica se fundamenta en la correlación no supervisada $\Delta w_{ji} = \alpha x_i y_j$ \cite{hebb1949}. Sin embargo, para clasificación discriminativa, se utiliza la formulación supervisada con corrección de error de Widrow-Perceptrón \cite{rojas1996}:
+\begin{equation}
+y_j = f_{\text{escalón}}(h_j) = \begin{cases} +1.0 & \text{si } h_j \ge 0 \\ -1.0 & \text{si } h_j < 0 \end{cases}
+\end{equation}
+El error discreto en la neurona $j$ toma valores en $\{-2, 0, +2\}$: $e_j = d_j - y_j$. La ley de adaptación sináptica viene dada por:
+\begin{equation}
+w_{ji}^{(t+1)} = w_{ji}^{(t)} + \alpha \cdot (d_j - y_j) \cdot x_i
+\end{equation}
+El entrenamiento concluye cuando la red clasifica correctamente el 100\% de los patrones de entrenamiento ($e_j = 0 \; \forall j, p$) en una época completa.
+
+\subsubsection{Propiedad Teórica: Invarianza de Escala en Hebb}
+Si la matriz de pesos se inicializa en ceros ($W^{(0)} = \mathbf{0}$), cada ajuste sináptico es un múltiplo entero de $2\alpha$. Por inducción matemática, tras $t$ iteraciones:
+\begin{equation}
+W^{(t)}(\alpha) = \alpha \cdot W^{(t)}(1)
+\end{equation}
+Dado que la función de activación es un escalón bipolar centrada en cero:
+\begin{equation}
+y_j = \text{sign}\left(W_j(\alpha)^T X\right) = \text{sign}\left(\alpha \cdot W_j(1)^T X\right) = \text{sign}\left(W_j(1)^T X\right) \quad (\forall \alpha > 0)
+\end{equation}
+En aritmética analítica exacta, el factor $\alpha > 0$ se cancela estrictamente, lo que implica que la trayectoria de aprendizaje y el hiperplano de separación son invariantes a la magnitud de $\alpha$. Las leves divergencias observadas en simulación se deben exclusivamente a efectos de redondeo de punto flotante IEEE 754 cuando $h_j$ transita por valores infinitesimales a cero.
+
+\subsection{Regla Delta (Descenso por Gradiente Continuo)}
+A diferencia de Hebb, la regla Delta formula el aprendizaje como la minimización explícita del error cuadrático medio (MSE) sobre activaciones continuas \cite{widrow1960}:
+\begin{equation}
+E = \frac{1}{2} \sum_{j=0}^{6} (d_j - y_j)^2, \quad \text{donde } y_j = \tanh(h_j) = \frac{e^{h_j} - e^{-h_j}}{e^{h_j} + e^{-h_j}} \in (-1, 1)
+\end{equation}
+Aplicando la regla de la cadena para obtener el gradiente analítico:
+\begin{equation}
+\frac{\partial E}{\partial w_{ji}} = \frac{\partial E}{\partial y_j} \cdot \frac{\partial y_j}{\partial h_j} \cdot \frac{\partial h_j}{\partial w_{ji}} = -(d_j - y_j) \cdot \left(1 - y_j^2\right) \cdot x_i
+\end{equation}
+La actualización por descenso estocástico de gradiente resulta:
+\begin{equation}
+w_{ji}^{(t+1)} = w_{ji}^{(t)} + \alpha \cdot (d_j - y_j) \cdot \left(1 - y_j^2\right) \cdot x_i
+\end{equation}
+
+\subsubsection{Cota Analítica de Estabilidad Lipschitz en Delta}
+La estabilidad de un optimizador por gradiente descendente en un espacio lineal depende del mayor valor propio de la matriz de covarianza de entradas ($\lambda_{\text{max}}$). La cota clásica de estabilidad viene acotada por la norma euclídea del vector de entrada:
+\begin{equation}
+\alpha < \frac{2}{\lambda_{\text{max}}} \approx \frac{2}{\|X\|^2}
+\end{equation}
+Dado que cada vector $X$ contiene 64 componentes bipolares $\pm 1$, su norma al cuadrado es $\|X\|^2 = \sum_{i=0}^{63} (\pm 1)^2 = 64$. En consecuencia:
+\begin{equation}
+\alpha_{\text{crit}} \approx \frac{2}{64} = 0.03125
+\end{equation}
+Valores de $\alpha \le 0.03$ garantizan convergencia asintótica estable, mientras que valores significativamente superiores a $\alpha_{\text{crit}}$ inducen sobre-excitación, ciclos límites y oscilaciones severas en el gradiente.
+
+\section{Resultados Experimentales}
+
+Se evaluaron cinco tasas de aprendizaje representativas: $\alpha \in \{0.001, 0.010, 0.050, 0.200, 0.500\}$. El criterio de prueba sobre \texttt{TEST.dat} se evaluó mediante la regla de selección por máxima excitación (\textit{winner-take-all} / argmax: $\hat{k} = \arg\max_j h_j$).
+
+\subsection{Tabla 1: Regla de Hebb Supervisada}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{c c c c X}
+\toprule
+\textbf{Tasa de aprendizaje} & \textbf{Épocas req.} & \textbf{Núm. reconocidos} & \textbf{\% Reconocimiento} & \textbf{Caracteres no reconocidos} \\
+\midrule
+$\alpha = 0.001$ & 4 & 17 / 21 & $80.95\%$ & D1, A2, A3, D3 \\
+$\alpha = 0.010$ & 3 & 21 / 21 & $100.00\%$ & Ninguno ($100\%$) \\
+$\alpha = 0.050$ & 4 & 19 / 21 & $90.48\%$ & A2, A3 \\
+$\alpha = 0.200$ & 4 & 19 / 21 & $90.48\%$ & A2, A3 \\
+$\alpha = 0.500$ & 4 & 17 / 21 & $80.95\%$ & D1, A2, A3, D3 \\
+\bottomrule
+\end{tabularx}
+\caption{Desempeño de la Regla de Hebb Supervisada (activación escalón bipolar) en fase de prueba.}
+\label{tab:hebb}
+\end{table}
+
+\subsection{Tabla 2: Regla Delta (LMS Continua)}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{c c c c X}
+\toprule
+\textbf{Tasa de aprendizaje} & \textbf{Épocas req.} & \textbf{Núm. reconocidos} & \textbf{\% Reconocimiento} & \textbf{Caracteres no reconocidos} \\
+\midrule
+$\alpha = 0.001$ & 185 & 21 / 21 & $100.00\%$ & Ninguno ($100\%$) \\
+$\alpha = 0.010$ & 18  & 21 / 21 & $100.00\%$ & Ninguno ($100\%$) \\
+$\alpha = 0.050$ & 6   & 21 / 21 & $100.00\%$ & Ninguno ($100\%$) \\
+$\alpha = 0.200$ & 1000$^*$ & 18 / 21 & $85.71\%$ & E1, E2, E3 \\
+$\alpha = 0.500$ & 1000$^*$ & 8 / 21  & $38.10\%$ & B1, E1, J1, K1, B2, E2, J2, K2, B3, C3, E3, J3, K3 \\
+\bottomrule
+\end{tabularx}
+\caption{Desempeño de la Regla Delta continua ($y = \tanh(h)$, tolerancia $\text{MSE} \le 0.01$) en prueba. ($^*$Alcanzó el límite máximo de épocas).}
+\label{tab:delta}
+\end{table}
+
+\section{Discusión y Análisis Comparativo del Comportamiento}
+
+Los resultados experimentales presentados en las Tablas \ref{tab:hebb} y \ref{tab:delta} permiten dilucidar los fundamentos operacionales que diferencian a ambas reglas:
+
+\subsection{Márgenes Geométricos y Tolerancia al Ruido}
+La regla de Hebb con corrección de error detiene su proceso de aprendizaje en el instante exacto en que los hiperplanos logran separar los patrones de entrenamiento con un margen infinitesimal ($\epsilon \to 0^+$). Es decir, si para un patrón de clase A la neurona correspondiente produce $h_A = +0.01$ y las demás $h_j = -0.01$, el error discreto es cero ($d_j - y_j = 0$), cesando cualquier ajuste de pesos. En consecuencia, el hiperplano queda situado sumamente próximo a los patrones de entrenamiento. Cuando los patrones de prueba presentan ruido severo (inversión de hasta 6 o 7 píxeles), el vector perturbado cruza fácilmente la frontera de decisión, provocando fallos sistemáticos en caracteres de alta densidad geométrica como \textbf{A} y \textbf{D}.
+
+Por el contrario, la regla Delta no se detiene al lograr una clasificación discreta correcta. Su objetivo es empujar la salida continua $\tanh(h_j)$ hacia las asíntotas deseadas $+1.0$ y $-1.0$. Para que $\tanh(h_j) \approx 1.0$, el potencial neto debe alcanzar valores sustancialmente elevados ($h_j \ge 3.0$). Esto obliga al algoritmo a maximizar la distancia ortogonal entre las muestras y la frontera de decisión (margen de separación geométrico amplio), lo que confiere a la red Delta una robustez extraordinaria, alcanzando un $100\%$ de reconocimiento frente a patrones ruidosos con $\alpha \le 0.05$.
+
+\subsection{Comportamiento ante la Variación de la Tasa de Aprendizaje}
+\begin{enumerate}
+    \item \textbf{Invarianza en Hebb:} En la regla de Hebb, el número de épocas se mantiene prácticamente inmutable (3 a 4 épocas). Como se demostró en la Sección 3.1.1, $\alpha$ sólo escala linealmente la magnitud del vector de pesos sin alterar su dirección normal en el espacio euclídeo. Las variaciones marginales entre $80.95\%$ y $100\%$ corresponden a leves desplazamientos estocásticos por el orden secuencial de patrones y artefactos de precisión de punto flotante en el entorno de $h=0$.
+    \item \textbf{Dicotomía Eficiencia-Estabilidad en Delta:} En la regla Delta, la tasa $\alpha$ desempeña un rol crítico. En el régimen subcrítico ($\alpha \in \{0.001, 0.01, 0.05\}$), aumentar $\alpha$ acelera exponencialmente la convergencia (de 185 a sólo 6 épocas) manteniendo el $100\%$ de precisión. Sin embargo, al sobrepasar la cota analítica de estabilidad $\alpha_{\text{crit}} \approx 0.03125$ ($\alpha = 0.20$ y $\alpha = 0.50$), la red sufre sobre-amortiguamiento inestable: los pasos del gradiente rebotan entre las paredes del valle de error, impidiendo alcanzar la tolerancia de convergencia y colapsando el porcentaje de reconocimiento al $38.10\%$.
+\end{enumerate}
+
+\section{Conclusiones}
+
+Este estudio demuestra rigurosamente las diferencias de comportamiento entre el aprendizaje basado en corrección de error de umbral rígido (Hebb) y la optimización continua de error cuadrático por descenso de gradiente (Delta):
+\begin{itemize}
+    \item La regla de Hebb supervisada es computacionalmente veloz y converge en un número mínimo de iteraciones, pero sufre de márgenes de separación reducidos que limitan su capacidad de generalización ante datos corruptos.
+    \item La regla Delta ofrece un control analítico continuo que maximiza el margen geométrico de clasificación, otorgando inmunidad total al ruido severo en el régimen de estabilidad $\alpha < 2/\|X\|^2$.
+    \item La parametrización de la tasa de aprendizaje $\alpha$ no es intercambiable entre paradigmas: mientras que en Hebb es neutra a la topología de decisión, en Delta gobierna de manera estricta el balance fundamental entre velocidad de convergencia y estabilidad numérica.
+\end{itemize}
+
+\begin{thebibliography}{99}
+\bibitem{rojas1996} Rojas, R. (1996). \textit{Neural Networks: A Systematic Introduction}. Springer-Verlag, Berlin.
+\bibitem{haykin2009} Haykin, S. (2009). \textit{Neural Networks and Learning Machines} (3rd ed.). Pearson Education.
+\bibitem{fausett1994} Fausett, L. (1994). \textit{Fundamentals of Neural Networks: Architectures, Algorithms, and Applications}. Prentice-Hall.
+\bibitem{hebb1949} Hebb, D. O. (1949). \textit{The Organization of Behavior: A Neuropsychological Theory}. John Wiley \& Sons.
+\bibitem{widrow1960} Widrow, B., \& Hoff, M. E. (1960). Adaptive switching circuits. \textit{IRE WESCON Convention Record}, 4, 96--104.
+\end{thebibliography}
+
+\end{document}

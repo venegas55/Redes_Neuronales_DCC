@@ -1,0 +1,107 @@
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+\title{Reconocimiento facial con FaceNet: una demostración con embeddings}
+\titlerunning{Reconocimiento facial con FaceNet}
+\author{Nombre del estudiante}
+\authorrunning{Nombre del estudiante}
+\institute{Curso de Redes Neuronales, [institución]}
+\maketitle
+
+\begin{abstract}
+FaceNet extrae un vector de 512 características (\emph{embedding}) por rostro. El notebook usa estos vectores para entrenar una regresión logística que distingue dos identidades. Una partición demostrativa clasificó 9 de 9 muestras; esto no mide la generalización a nuevas sesiones o personas. Haar localiza regiones y puede dar falsos positivos. FaceNet permanece congelado: no se ajustan sus pesos.
+\keywords{FaceNet \and CNN preentrenada \and embeddings \and reconocimiento facial}
+\end{abstract}
+
+\section{Introducción}
+Reconocer un rostro requiere resolver dos tareas: localizarlo en una imagen y decidir a qué identidad corresponde. Este proyecto estudia la segunda tarea usando características producidas por FaceNet. La idea sigue el enfoque de reutilizar embeddings faciales descrito en el tutorial de Codificando Bits \cite{codificandobits}, y lo muestra paso a paso en la aplicación y el notebook \texttt{testing.ipynb}.
+
+El objetivo de la actividad es cargar una CNN ya entrenada, extraer características de rostros y usar esas características en un caso práctico. El proyecto no actualiza los pesos de FaceNet; entrena una regresión logística independiente con los embeddings guardados. Por ello, es una demostración de extracción y clasificación de características, no de \emph{fine-tuning} de la CNN.
+
+\section{Cómo funciona la demostración}
+El flujo del notebook se puede resumir así:
+\begin{center}
+Imagen o captura $\rightarrow$ detector Haar $\rightarrow$ selección y recorte RGB $\rightarrow$ FaceNet $\rightarrow$ embedding $\rightarrow$ regresión logística $\rightarrow$ identidad predicha.
+\end{center}
+
+Primero, OpenCV carga el clasificador Haar y localiza regiones candidatas. Si encuentra varias, la persona elige cuál analizar. Se recorta la región seleccionada y se convierte de BGR a RGB, porque OpenCV lee imágenes en BGR y el procesamiento de FaceNet espera el orden RGB. Después, FaceNet produce un vector de características. Finalmente, el notebook aplica la misma combinación de estandarización y regresión logística que utiliza el reconocedor de la aplicación.
+
+El detector Haar no es parte de FaceNet ni una CNN. Es un detector clásico de patrones visuales \cite{viola2001rapid}. Sus rectángulos indican regiones candidatas, no identidades. El ajuste de escala, vecinos mínimos y tamaño mínimo puede cambiar cuántas regiones detecta; no modifica el modelo ni mejora directamente el clasificador.
+
+\section{FaceNet y los embeddings}
+FaceNet es una red convolucional que representa una imagen facial $x$ mediante un vector $z=f_{\theta}(x)\in\mathbb{R}^{512}$. Ese vector, el \emph{embedding}, organiza información visual del rostro de modo que imágenes de una misma identidad tienden a quedar próximas en el espacio vectorial, mientras que identidades distintas tienden a quedar más separadas \cite{schroff2015facenet}. No es una fotografía ni una lista explícita de rasgos como ``ojos'' o ``nariz''; son valores numéricos aprendidos por la red.
+
+La aplicación carga FaceNet en \texttt{src/face\_engine.py} mediante \texttt{FaceNet()} de \texttt{keras-facenet}; los embeddings se calculan con \path{self._model.embeddings}. La arquitectura interna y sus pesos vienen de esa dependencia; el proyecto no declara manualmente las capas convolucionales de FaceNet. El vector de 512 componentes es la salida que expone el modelo.
+
+El notebook carga 30 embeddings guardados: 15 etiquetados como Juan y 15 como Mónica. Para la demostración, divide los datos de forma estratificada: 21 ejemplos para entrenar y 9 para probar. \texttt{StandardScaler} normaliza las características según el conjunto de entrenamiento. \texttt{LogisticRegression.fit()} aprende coeficientes que asocian los vectores con sus nombres. Con dos clases, la regresión logística aprende una frontera de decisión entre ellas; no aprende nuevos filtros convolucionales.
+
+\begin{equation}
+P(y=k\mid z)=\frac{\exp(w_k^T\tilde z+b_k)}{\sum_j\exp(w_j^T\tilde z+b_j)},
+\end{equation}
+\noindent donde $\tilde z$ es el embedding estandarizado, $w_k$ y $b_k$ son parámetros aprendidos para la clase $k$, y las probabilidades sirven para escoger la clase con mayor puntuación. En el sistema de la aplicación, además se verifica la distancia coseno frente al centroide de la identidad propuesta; si rebasa el umbral configurado, se responde \emph{Unknown}. Esta regla permite rechazar rostros que no se parecen suficientemente a las muestras inscritas, pero su umbral actual se estima solo con esas muestras y no equivale a una prueba de seguridad.
+
+\section{Experimentos y ejemplos}
+\subsection{Configuración}
+La implementación está en Python. Usa OpenCV para leer imágenes, capturar cuadros y detectar regiones; \texttt{keras-facenet}/TensorFlow para cargar FaceNet y obtener embeddings; NumPy para manejar matrices; y scikit-learn para la partición de datos, el escalado y la regresión logística. Matplotlib y Seaborn generan las gráficas del notebook. La prueba de cámara depende de los permisos de macOS y no se reportan aquí mediciones controladas de velocidad.
+
+Para reproducir la partición, el notebook usa \path{train_test_split} con 30\% de prueba, semilla 42 y balance por clase. El clasificador aplica \texttt{StandardScaler} seguido de \path{LogisticRegression} (máximo 1000 iteraciones y pesos balanceados). La matriz de confusión compara las etiquetas reales de las nueve muestras con las predicciones.
+
+\subsection{Ejemplos sin publicar fotografías}
+La tabla resume ejemplos de ejecución del bloque 2 del notebook. Los nombres de archivo se refieren a imágenes locales de prueba. No se reproducen las fotos: se informa únicamente cuántas regiones candidatas devolvió Haar y qué permite observar el ejemplo.
+
+\begin{table}[ht]
+\caption{Ejemplos de detección y selección en el notebook.}
+\label{tab:examples}
+\centering
+\small
+\begin{tabular}{p{0.23\textwidth}p{0.20\textwidth}p{0.48\textwidth}}
+\toprule
+Entrada & Candidatos Haar & Qué demuestra \\
+\midrule
+\texttt{mon\_jc.jpg} & 2 & Se enumeran las dos regiones y el usuario selecciona cuál recortar y enviar a FaceNet. \\
+\texttt{mon\_solo.jpg} & 1 & El único candidato se selecciona automáticamente y se muestra el recorte RGB de entrada. \\
+\texttt{jc\_solo.jpg} & 3 & Hay regiones candidatas de más para una imagen con una persona; es un ejemplo de falso positivo del detector. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Estos conteos describen una ejecución concreta con los parámetros predeterminados (escala 1.10, vecinos mínimos 5 y tamaño mínimo 36 píxeles); no son una evaluación general del detector. En particular, el tercer ejemplo muestra por qué la selección de rostro sigue siendo necesaria y por qué una caja no debe interpretarse como confirmación de que realmente hay una cara.
+
+\subsection{Clasificación de embeddings}
+Con la partición fija del notebook, el conjunto de prueba contiene cinco muestras de Juan y cuatro de Mónica. La regresión clasificó correctamente las nueve:
+
+\begin{table}[ht]
+\caption{Matriz de confusión de la partición demostrativa (número de muestras).}
+\label{tab:confusion}
+\centering
+\small
+\begin{tabular}{lrr}
+\toprule
+Etiqueta real & Predicción: Juan & Predicción: Mónica \\
+\midrule
+Juan & 5 & 0 \\
+Mónica & 0 & 4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La exactitud de esta partición es $9/9=100\%$. Es un resultado del ejemplo, no una estimación confiable de desempeño futuro: los vectores de prueba provienen del pequeño conjunto de inscripciones y pueden ser similares a los usados para entrenar. Una evaluación más sólida separaría sesiones de captura y añadiría personas no inscritas para medir los errores de aceptación y rechazo.
+
+\section{Discusión y conclusiones}
+La demostración permite observar cómo una CNN preentrenada convierte rostros en embeddings y cómo un clasificador clásico aprende a asignarles etiquetas. La regresión logística aprende relaciones entre las 512 características y las identidades; FaceNet aporta las características, pero sus pesos permanecen congelados. No se implementa una nueva cabeza neuronal dentro de FaceNet ni se hace \emph{fine-tuning}.
+
+La detección tiene limitaciones visibles: Haar puede proponer falsos positivos, perder caras o variar con la iluminación, el tamaño y la pose. Los resultados de clasificación tampoco prueban que el sistema generalice: hacen falta más personas, capturas independientes y caras desconocidas. La aplicación es una demo educativa y no un sistema de autenticación segura.
+
+En conclusión, el caso cumple con la carga de un modelo CNN preentrenado y la extracción de características, y añade una etapa de clasificación entrenada con esos vectores. El notebook expone el proceso y muestra una matriz de confusión sencilla sin publicar fotografías. Para cumplir literalmente un requisito de \emph{fine-tuning}, habría que descongelar y entrenar algunas capas de la CNN; eso no forma parte de esta implementación.
+
+\paragraph{Referencias al código.} La carga de FaceNet y extracción de embeddings están en \texttt{src/face\_engine.py}; la regresión logística y el rechazo por distancia, en \texttt{src/recognizer.py}; la detección y selección de la imagen de ejemplo, en el paso 2 de \texttt{testing.ipynb}; y la partición, entrenamiento, predicciones y matriz de confusión, en los pasos 4--6 del notebook. Los detalles de la interfaz en vivo y del guardado de muestras se encuentran en \texttt{src/gui.py}, \texttt{src/camera\_worker.py} y \texttt{src/enrollment\_store.py}.
+
+\bibliographystyle{splncs04}
+\bibliography{references}
+\end{document}

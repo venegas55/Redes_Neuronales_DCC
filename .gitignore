@@ -1,0 +1,28 @@
+# Virtual environments & caches
+.venv/
+venv/
+**/__pycache__/
+*.py[cod]
+.DS_Store
+
+# Private / AI notes & local archives
+**/.private/
+**/AI_Made/
+
+# LaTeX build artifacts (keep .tex and .pdf)
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+
+# Jupyter checkpoints
+**/.ipynb_checkpoints/
+
+# A3 local data/models
+
+A3_AplicacionCNNVisionPorComputadora/data/
+A3_AplicacionCNNVisionPorComputadora/models/

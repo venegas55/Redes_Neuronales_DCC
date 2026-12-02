@@ -1,0 +1,12 @@
+# Python 3.12 recommended. opencv-contrib-python provides the native KCF tracker.
+opencv-contrib-python==5.1.0.95
+numpy
+scikit-learn
+tensorflow
+keras-facenet
+pillow
+matplotlib
+seaborn
+pandas
+ipywidgets==8.1.9
+ipykernel
